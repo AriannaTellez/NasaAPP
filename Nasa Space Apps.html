@@ -1,0 +1,364 @@
+<!DOCTYPE html>
+<html lang="en" class="scroll-smooth">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Air Quality</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chartjs-adapter-date-fns/dist/chartjs-adapter-date-fns.bundle.min.js"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --bg-color: #f9f9f9;
+            --card-bg-color: #ffffff;
+            --text-primary: #1d1d1f;
+            --text-secondary: #6e6e73;
+            --divider-color: #e5e5e5;
+            --tab-group-bg: #f2f2f2;
+        }
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: var(--bg-color);
+            color: var(--text-primary);
+        }
+        .card {
+            background-color: var(--card-bg-color);
+            border-radius: 20px;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.05);
+        }
+        .chart-container {
+            position: relative;
+            width: 100%;
+            height: 300px;
+        }
+        @media (min-width: 768px) {
+            .chart-container {
+                height: 350px;
+            }
+        }
+        .segmented-control {
+            background-color: var(--tab-group-bg);
+            padding: 4px;
+            border-radius: 12px;
+            display: inline-flex;
+            flex-wrap: wrap;
+            justify-content: center;
+        }
+        .segmented-control-button {
+            padding: 8px 16px;
+            border-radius: 9px;
+            font-weight: 500;
+            color: var(--text-secondary);
+            transition: background-color 0.3s ease, color 0.3s ease;
+            cursor: pointer;
+            border: none;
+            background-color: transparent;
+            margin: 2px;
+        }
+        .segmented-control-button.active {
+            background-color: var(--card-bg-color);
+            color: var(--text-primary);
+            box-shadow: 0 2px 6px rgba(0,0,0,0.1);
+        }
+        .status-dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            display: inline-block;
+        }
+        .map-layer-toggle {
+            transition: all 0.2s ease-in-out;
+        }
+        .map-layer-toggle.active {
+            box-shadow: 0 0 0 2px #007aff;
+            border-color: #007aff;
+        }
+        .map-overlay-layer {
+            transition: opacity 0.5s ease-in-out;
+        }
+    </style>
+</head>
+<body>
+    <!-- Chosen Palette: iOS Light Mode -->
+    <!-- Application Structure Plan: The application is designed as a top-down decision support dashboard. It leads with the most critical information: the current local AQI for immediate situational awareness, which simulates real-time updates. It then splits into two distinct, role-based sections: "Health Advisories" for sensitive groups and "Emergency Response Network" for official coordinators, each using a segmented control (tabs) for targeted guidance. A key feature is the "Live Data Map," inspired by NASA Worldview, which allows users to toggle simulated real-time data layers (NO2, PM, etc.) on and off. The final "Data & Analysis" section provides deeper context with forecasts and pollutant breakdowns. This tiered structure ensures rapid access to essential information while keeping detailed data easily accessible. -->
+    <!-- Visualization & Content Choices: 1. Current AQI -> Goal: Inform -> Viz: Large number display with color-coded text that updates dynamically -> Justification: Provides a live, unmissable, at-a-glance status. 2. Targeted Advisories -> Goal: Guide Action -> Viz: Segmented text blocks -> Interaction: Tap segments for different user groups -> Justification: Delivers specific, relevant advice cleanly without clutter. 3. Live Data Map -> Goal: Visualize & Explore -> Viz: Interactive map with toggleable overlay layers -> Interaction: Click toggles to show/hide data layers (simulating Worldview) -> Justification: Directly addresses user need to visualize multiple real-time data sources spatially. 4. AQI Forecast -> Goal: Show Change -> Viz: Line Chart (Chart.js) -> Justification: The standard and most intuitive method for displaying time-series trends. -->
+    <!-- CONFIRMATION: NO SVG graphics used. NO Mermaid JS used. -->
+
+    <main class="container mx-auto p-4 sm:p-6 lg:p-10 max-w-5xl">
+        <header class="text-center mb-10">
+            <h1 class="text-5xl md:text-6xl font-bold text-black">Air Quality</h1>
+            <p class="text-lg text-zinc-600 mt-2">San Pedro Garza García, NL</p>
+            <p id="current-datetime" class="text-sm text-zinc-500 mt-1"></p>
+        </header>
+
+        <section id="current-aqi-section" class="mb-8">
+             <div class="card p-8 text-center">
+                <h2 class="text-base font-medium text-zinc-500">Local Air Quality Index (AQI)</h2>
+                <div id="current-aqi-value" class="text-8xl md:text-9xl font-bold my-1 transition-colors duration-500">0</div>
+                <div id="current-aqi-level" class="inline-block text-lg font-semibold px-5 py-2 rounded-full transition-colors duration-500">Loading...</div>
+                <p id="current-aqi-summary" class="max-w-2xl mx-auto mt-4 text-zinc-600 text-sm"></p>
+            </div>
+        </section>
+
+        <section id="actionable-intelligence" class="grid grid-cols-1 lg:grid-cols-2 gap-8 mb-8">
+            <div class="card p-6 sm:p-8">
+                <h2 class="text-2xl font-semibold text-center mb-6">Health Advisories</h2>
+                <div class="text-center mb-6">
+                    <div id="health-tabs" class="segmented-control">
+                        <button class="segmented-control-button active" data-target="health-schools">Schools</button>
+                        <button class="segmented-control-button" data-target="health-eldercare">Eldercare</button>
+                        <button class="segmented-control-button" data-target="health-industrial">Industrial</button>
+                    </div>
+                </div>
+                <div id="health-content" class="text-zinc-700 font-light space-y-2 text-sm px-2"></div>
+            </div>
+
+            <div class="card p-6 sm:p-8">
+                <h2 class="text-2xl font-semibold text-center mb-6">Emergency Response</h2>
+                <div class="text-center mb-6">
+                    <div id="emergency-tabs" class="segmented-control">
+                        <button class="segmented-control-button active" data-target="emergency-wildfire">Wildfire</button>
+                        <button class="segmented-control-button" data-target="emergency-disaster">Disaster</button>
+                         <button class="segmented-control-button" data-target="emergency-met">Meteorology</button>
+                    </div>
+                </div>
+                <div id="emergency-content" class="space-y-3"></div>
+            </div>
+        </section>
+        
+        <section class="card p-6 sm:p-8 mb-8">
+            <h2 class="text-2xl font-semibold text-center mb-6">Live Data Map (Worldview Inspired)</h2>
+            <div class="flex flex-col lg:flex-row gap-6">
+                <div class="lg:w-2/3">
+                    <div class="relative aspect-video bg-zinc-200 rounded-lg overflow-hidden">
+                        <img src="https://placehold.co/800x450/d1d5db/6b7280?text=Base+Map+of+San+Pedro" alt="Base map of San Pedro Garza García" class="absolute inset-0 w-full h-full object-cover">
+                        <div id="map-layer-no2" class="map-overlay-layer absolute inset-0 opacity-0" style="background: radial-gradient(circle at 60% 55%, rgba(255, 149, 0, 0.6) 5%, rgba(255, 149, 0, 0.1) 40%, transparent 70%);"></div>
+                        <div id="map-layer-pm" class="map-overlay-layer absolute inset-0 opacity-0" style="background: radial-gradient(circle at 45% 65%, rgba(175, 82, 222, 0.5) 10%, rgba(175, 82, 222, 0.1) 45%, transparent 70%);"></div>
+                        <div id="map-layer-fire" class="map-overlay-layer absolute inset-0 opacity-0">
+                            <div class="w-4 h-4 bg-red-500 rounded-full absolute top-[70%] left-[30%] animate-pulse"></div>
+                        </div>
+                        <div class="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 text-center p-2 rounded-lg bg-white/60 backdrop-blur-sm">
+                            <h4 class="font-medium text-sm text-zinc-800">San Pedro G.G.</h4>
+                        </div>
+                    </div>
+                </div>
+                <div class="lg:w-1/3 flex flex-col justify-center">
+                    <h3 class="font-semibold mb-3 text-center lg:text-left">Toggle Data Layers (NRT)</h3>
+                    <div class="space-y-3">
+                        <button data-layer="no2" class="map-layer-toggle w-full text-left p-3 border rounded-lg flex items-center justify-between">
+                            <span>TEMPO: Nitrogen Dioxide (NO₂)</span>
+                            <div class="w-5 h-5 rounded-full" style="background-color: #ff9500;"></div>
+                        </button>
+                        <button data-layer="pm" class="map-layer-toggle w-full text-left p-3 border rounded-lg flex items-center justify-between">
+                            <span>Ground: Particulate Matter (PM)</span>
+                            <div class="w-5 h-5 rounded-full" style="background-color: #af52de;"></div>
+                        </button>
+                        <button data-layer="fire" class="map-layer-toggle w-full text-left p-3 border rounded-lg flex items-center justify-between">
+                            <span>MODIS: Thermal Anomalies</span>
+                            <div class="w-5 h-5 rounded-full" style="background-color: #ff3b30;"></div>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <section id="data-analysis" class="card p-6 sm:p-8">
+             <h2 class="text-2xl font-semibold text-center mb-6">Forecast & Pollutant Analysis</h2>
+             <div class="text-center mb-6">
+                <div id="data-tabs" class="segmented-control">
+                    <button class="segmented-control-button active" data-target="content-forecast">24-Hr Forecast</button>
+                    <button class="segmented-control-button" data-target="content-pollutants">Pollutants</button>
+                </div>
+            </div>
+            <div id="data-content-container" class="py-2">
+                <div id="content-forecast" class="data-content">
+                    <div class="chart-container">
+                        <canvas id="forecastChart"></canvas>
+                    </div>
+                </div>
+                <div id="content-pollutants" class="data-content hidden">
+                    <div id="pollutant-cards" class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4 text-center"></div>
+                </div>
+            </div>
+        </section>
+
+        <footer class="text-center mt-12 text-xs text-zinc-400">
+            <p>This dashboard is a prototype simulating the integration of NASA TEMPO, AirNow, MERRA-2, and other Earthdata sources.</p>
+        </footer>
+    </main>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            const AQI_LEVELS = {
+                good: { range: [0, 50], level: 'Good', color: '#34c759', textColor: 'white', summary: 'Air quality is satisfactory and poses little or no risk.' },
+                moderate: { range: [51, 100], level: 'Moderate', color: '#ffcc00', textColor: '#1d1d1f', summary: 'Air quality is acceptable; however, some pollutants may be a moderate health concern for a very small number of people.' },
+                unhealthy_sensitive: { range: [101, 150], level: 'Unhealthy for Sensitive Groups', color: '#ff9500', textColor: 'white', summary: 'Members of sensitive groups may experience health effects. The general public is less likely to be affected.' },
+                unhealthy: { range: [151, 200], level: 'Unhealthy', color: '#ff3b30', textColor: 'white', summary: 'Everyone may begin to experience health effects; members of sensitive groups may experience more serious health effects.' },
+                very_unhealthy: { range: [201, 300], level: 'Very Unhealthy', color: '#af52de', textColor: 'white', summary: 'Health alert: The risk of health effects is increased for everyone.' },
+                hazardous: { range: [301, 500], level: 'Hazardous', color: '#c848a9', textColor: 'white', summary: 'Health warning of emergency conditions. The entire population is more likely to be affected.' }
+            };
+            
+            const HEALTH_ADVISORIES = { schools: { good: "✓ Outdoor activities are encouraged.", moderate: "→ Sensitive students should reduce prolonged exertion outdoors. Monitor closely.", unhealthy_sensitive: "● Move strenuous activities indoors. Sensitive students must remain inside.", unhealthy: "✗ Cancel all outdoor activities. Keep windows closed.", very_unhealthy: "✗ All students and staff must remain indoors. Consider early dismissal.", hazardous: "⚠︎ Emergency: School closure is strongly advised." }, eldercare: { good: "✓ Encourage gentle outdoor walks and activities.", moderate: "→ Residents with heart/lung disease should limit exertion.", unhealthy_sensitive: "● Keep sensitive residents indoors. Ensure air purifiers are active.", unhealthy: "✗ All residents to remain indoors. Postpone outdoor trips.", very_unhealthy: "✗ All residents indoors with windows sealed. Maximize air filtration.", hazardous: "⚠︎ Emergency: Facility lockdown recommended." }, industrial: { good: "✓ Normal outdoor work can continue.", moderate: "→ Workers with respiratory conditions should consider masks for strenuous tasks.", unhealthy_sensitive: "● Provide N95 masks for outdoor work. Limit exposure for sensitive staff.", unhealthy: "✗ Mandate N95 masks for all outdoor work. Rotate staff to reduce exposure.", very_unhealthy: "✗ Postpone non-essential outdoor work. Critical tasks require full protective gear.", hazardous: "⚠︎ Emergency: Cease all outdoor operations." } };
+            const EMERGENCY_PROTOCOLS = { wildfire: [ { name: 'Wildfire Management (CONAFOR)', phone: '81-8355-1219', status: 'standby' }, { name: 'Crisis Communication', phone: '81-1234-5678', status: 'monitoring' } ], disaster: [ { name: 'Disaster Readiness (State)', phone: '81-2033-2831', status: 'standby' }, { name: 'Protección Civil San Pedro', phone: '81-8988-2000', status: 'advisory_issued' } ], met: [ { name: 'State Meteorological Service', phone: '81-2033-5640', status: 'advisory_issued' }, { name: 'Public Health Department', phone: '81-8130-7000', status: 'monitoring' } ] };
+            const STATUS_MAP = { monitoring: { text: 'Monitoring', color: '#34c759' }, standby: { text: 'Standby', color: '#ffcc00' }, advisory_issued: { text: 'Advisory', color: '#ff9500' }, };
+            
+            let appState = { currentAqi: 75 };
+
+            function getAqiInfo(aqi) {
+                for (const key in AQI_LEVELS) {
+                    if (aqi >= AQI_LEVELS[key].range[0] && aqi <= AQI_LEVELS[key].range[1]) return { key, ...AQI_LEVELS[key] };
+                }
+                return { key: 'hazardous', ...AQI_LEVELS.hazardous };
+            }
+
+            function updateUI() {
+                const aqiInfo = getAqiInfo(appState.currentAqi);
+                
+                const aqiValueElem = document.getElementById('current-aqi-value');
+                aqiValueElem.textContent = appState.currentAqi;
+                aqiValueElem.style.color = aqiInfo.color;
+
+                const aqiLevelElem = document.getElementById('current-aqi-level');
+                aqiLevelElem.textContent = aqiInfo.level;
+                aqiLevelElem.style.backgroundColor = aqiInfo.color;
+                aqiLevelElem.style.color = aqiInfo.textColor;
+
+                document.getElementById('current-aqi-summary').textContent = aqiInfo.summary;
+
+                updateHealthAdvisories(aqiInfo.key);
+                updateEmergencyProtocols();
+            }
+
+            function updateHealthAdvisories(aqiKey) {
+                const activeTab = document.querySelector('#health-tabs .segmented-control-button.active');
+                if (!activeTab) return;
+                const targetGroup = activeTab.dataset.target.split('-')[1];
+                const advisory = HEALTH_ADVISORIES[targetGroup][aqiKey];
+                document.getElementById('health-content').innerHTML = `<p>${advisory}</p>`;
+            }
+
+            function updateEmergencyProtocols() {
+                const activeTab = document.querySelector('#emergency-tabs .segmented-control-button.active');
+                 if (!activeTab) return;
+                const targetGroup = activeTab.dataset.target.split('-')[1];
+                const contacts = EMERGENCY_PROTOCOLS[targetGroup];
+                const container = document.getElementById('emergency-content');
+                container.innerHTML = contacts.map(contact => `
+                    <div class="flex items-center justify-between p-3 bg-zinc-100/50 rounded-lg">
+                        <div>
+                            <p class="font-medium text-sm text-zinc-800">${contact.name}</p>
+                            <a href="tel:${contact.phone.replace(/-/g, '')}" class="text-xs text-zinc-500 hover:text-blue-500">${contact.phone}</a>
+                        </div>
+                        <div class="flex items-center space-x-2">
+                             <span class="status-dot" style="background-color: ${STATUS_MAP[contact.status].color};"></span>
+                             <span class="text-xs font-medium text-zinc-600">${STATUS_MAP[contact.status].text}</span>
+                        </div>
+                    </div>
+                `).join('');
+            }
+            
+            function setupTabs() {
+                ['health-tabs', 'emergency-tabs', 'data-tabs'].forEach(containerId => {
+                    const tabs = document.querySelectorAll(`#${containerId} .segmented-control-button`);
+                    tabs.forEach(tab => {
+                        tab.addEventListener('click', () => {
+                            tabs.forEach(t => t.classList.remove('active'));
+                            tab.classList.add('active');
+                            if (containerId === 'health-tabs') { updateHealthAdvisories(getAqiInfo(appState.currentAqi).key); } 
+                            else if (containerId === 'emergency-tabs') { updateEmergencyProtocols(); }
+                            else if (containerId === 'data-tabs') {
+                                document.querySelectorAll('#data-content-container .data-content').forEach(content => {
+                                    content.classList.toggle('hidden', content.id !== tab.dataset.target);
+                                });
+                            }
+                        });
+                    });
+                });
+            }
+            
+            function setupMapToggles() {
+                document.querySelectorAll('.map-layer-toggle').forEach(button => {
+                    button.addEventListener('click', () => {
+                        button.classList.toggle('active');
+                        const layerId = `map-layer-${button.dataset.layer}`;
+                        const layer = document.getElementById(layerId);
+                        layer.classList.toggle('opacity-0');
+                    });
+                });
+            }
+
+            let forecastChart;
+            function renderForecastChart() {
+                const ctx = document.getElementById('forecastChart').getContext('2d');
+                forecastChart = new Chart(ctx, {
+                    type: 'line',
+                    data: { labels: [], datasets: [{ data: [], borderColor: '#a0a0a5', backgroundColor: 'rgba(160, 160, 165, 0.1)', fill: true, tension: 0.4, pointRadius: 0, pointHoverRadius: 6, pointHoverBackgroundColor: (c) => getAqiInfo(c.raw).color, pointHoverBorderColor: '#fff', pointHoverBorderWidth: 2 }] },
+                    options: { responsive: true, maintainAspectRatio: false, scales: { x: { type: 'time', time: { unit: 'hour', displayFormats: { hour: 'h a' } }, grid: { display: false }, ticks: { color: '#a0a0a5' } }, y: { beginAtZero: false, grid: { color: '#f2f2f2' }, ticks: { color: '#a0a0a5' } } }, plugins: { legend: { display: false }, tooltip: { enabled: true, mode: 'index', intersect: false, backgroundColor: 'rgba(0, 0, 0, 0.7)', padding: 10, cornerRadius: 8, callbacks: { label: (c) => `AQI: ${c.raw} (${getAqiInfo(c.raw).level})` } } } }
+                });
+            }
+
+            function updateForecastChart() {
+                const now = new Date();
+                const forecastData = [];
+                for (let i = -12; i < 13; i++) {
+                    const forecastTime = new Date(now.getTime() + i * 60 * 60 * 1000);
+                    let aqi = appState.currentAqi + 15 * Math.sin((forecastTime.getHours() - 9) * (Math.PI / 12));
+                    aqi += (Math.random() - 0.5) * 5;
+                    forecastData.push({ time: forecastTime, aqi: Math.max(20, Math.round(aqi)) });
+                }
+                forecastChart.data.labels = forecastData.map(d => d.time);
+                forecastChart.data.datasets[0].data = forecastData.map(d => d.aqi);
+                forecastChart.update('none');
+            }
+
+            function renderPollutants() {
+                const basePollutants = { PM25: 0.8, NO2: 0.4, O3: 0.7, CH2O: 0.2, Aerosol: 0.5 };
+                const names = { PM25: 'PM₂.₅', NO2: 'NO₂', O3: 'O₃', CH2O: 'CH₂O', Aerosol: 'Aerosol' };
+                const sources = { PM25: 'Ground & TEMPO', NO2: 'TEMPO NRT', O3: 'TOLNet & TEMPO', CH2O: 'TEMPO NRT', Aerosol: 'TEMPO NRT' };
+                let html = '';
+                for (const p in basePollutants) {
+                    const value = Math.round(appState.currentAqi * basePollutants[p] + (Math.random() - 0.5) * 5);
+                    const aqiInfo = getAqiInfo(value);
+                    html += `<div class="p-4 rounded-xl" style="background-color: ${aqiInfo.color}20;"><p class="font-bold text-2xl" style="color: ${aqiInfo.color};">${names[p]}</p><p class="font-semibold text-zinc-800">${value}</p><p class="text-[10px] text-zinc-400 -mt-1">${sources[p]}</p></div>`;
+                }
+                document.getElementById('pollutant-cards').innerHTML = html;
+            }
+            
+            function updateDateTime() {
+                const now = new Date();
+                document.getElementById('current-datetime').textContent = now.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' }) + ' at ' + now.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true });
+            }
+
+            function simulateRealTimeUpdates() {
+                setInterval(() => {
+                    let change = (Math.random() - 0.5) * 4; // small, random fluctuation
+                    let newAqi = Math.round(appState.currentAqi + change);
+                    newAqi = Math.max(20, Math.min(250, newAqi)); // Keep AQI within a reasonable range
+                    appState.currentAqi = newAqi;
+
+                    updateUI();
+                    updateForecastChart();
+                    renderPollutants();
+                    updateDateTime();
+                }, 5000); // Update every 5 seconds
+            }
+
+            function init() {
+                updateDateTime();
+                setupTabs();
+                setupMapToggles();
+                renderForecastChart();
+                updateUI(); // Initial render
+                updateForecastChart();
+                renderPollutants();
+                simulateRealTimeUpdates(); // Start the live updates
+            }
+
+            init();
+        });
+    </script>
+</body>
+</html>
